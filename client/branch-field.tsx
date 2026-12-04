@@ -92,6 +92,9 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
   const runOperation = useRpc(branchRunRpc);
   const runSwitch = useRpc(branchSwitchRpc);
   const projectId = newWorkspace.project?.id ?? null;
+  // A new worktree starts from the Base picker's ref, so the project directory's branch does not
+  // matter there. Existing worktree reads "local" and keeps the field.
+  const visible = projectId !== null && newWorkspace.isolation !== "worktree";
   const queryKey = useMemo(
     () => ["paseo-branch-op", "status", newWorkspace.host.id, projectId] as const,
     [newWorkspace.host.id, projectId],
@@ -100,7 +103,7 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
   const status = useQuery({
     queryKey,
     queryFn: () => getStatus({ projectId: projectId ?? "" }),
-    enabled: projectId !== null,
+    enabled: visible,
     refetchInterval: REFRESH_INTERVAL_MS,
   });
   const data = status.data;
@@ -178,7 +181,7 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
     return choices;
   }, [data, status.error, t]);
 
-  if (!projectId || !options) return null;
+  if (!visible || !options) return null;
   return (
     <Select title={t("title")} icon={icon} value="status" options={options} onValueChange={onValueChange} />
   );
