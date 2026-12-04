@@ -1,8 +1,13 @@
 {
   "id": "paseo-branch-op",
-  "name": "Branch operations",
+  "name": "New workspace branch tools",
   "media": [],
   "requirements": {
     "paseo": ">=0.19.1"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "新建工作区分支工具"
+    }
   }
 }
