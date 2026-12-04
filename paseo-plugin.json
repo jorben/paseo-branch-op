@@ -1,0 +1,8 @@
+{
+  "id": "paseo-branch-op",
+  "name": "Branch operations",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.19.1"
+  }
+}
