@@ -1,6 +1,6 @@
 Adds a Branch field to the New workspace screen. Once a project is selected, the field shows the branch checked out in the project's directory, with a small dot on its icon when the upstream has commits to pull. Its list shows the upstream branch, the commits behind and ahead, and whether the working tree has uncommitted changes.
 
-The field shows only when the workspace runs in the project directory. When you choose a new worktree, it is hidden, since the worktree starts from the ref chosen in the Base picker.
+The field is hidden when you choose a new worktree, since the worktree starts from the ref chosen in the Base picker.
 
 Open the field to update the checkout before you create the workspace:
 
