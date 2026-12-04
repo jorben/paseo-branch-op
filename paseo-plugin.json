@@ -1,13 +1,15 @@
 {
   "id": "paseo-branch-op",
   "name": "New workspace branch tools",
+  "description": "Shows the project's current branch on the New workspace screen, and pulls, fetches or switches branches before you create a workspace",
   "media": [],
   "requirements": {
     "paseo": ">=0.19.1"
   },
   "translations": {
     "zh-CN": {
-      "name": "新建工作区分支工具"
+      "name": "新建工作区分支工具",
+      "description": "在新建工作区页面显示项目当前分支，并可在创建工作区前执行 pull、fetch 或切换分支"
     }
   }
 }

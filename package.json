@@ -12,7 +12,8 @@
     "index.server.tsx",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "LICENSE"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -26,5 +27,6 @@
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
-  }
+  },
+  "license": "MIT"
 }

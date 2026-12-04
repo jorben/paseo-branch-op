@@ -4,9 +4,9 @@ The field is hidden when you choose a new worktree, since the worktree starts fr
 
 Open the field to update the checkout before you create the workspace:
 
-- Pick another branch to switch the project directory to it with `git switch`. The list shows up to 20 local branches and up to 20 remote branches that have no local branch yet, newest commit first. Picking a remote branch creates a local branch that tracks it. Git refuses the switch when uncommitted changes would be overwritten, and the field shows Git's message; changes that do not conflict move to the new branch.
 - Pull runs `git pull --ff-only` in the project directory. It only fast-forwards, so it never creates a merge commit. A pull that cannot fast-forward, or that conflicts with local changes, fails and shows Git's message.
 - Fetch runs `git fetch --prune` and recounts the commits behind and ahead.
+- Pick another branch to switch the project directory to it with `git switch`. The list shows up to 20 local branches and up to 20 remote branches that have no local branch yet, newest commit first. Picking a remote branch creates a local branch that tracks it. Git refuses the switch when uncommitted changes would be overwritten, and the field shows Git's message; changes that do not conflict move to the new branch.
 
 The field refreshes the status every 30 seconds while the screen is open.
 
