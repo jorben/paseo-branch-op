@@ -2,7 +2,9 @@
   "id": "paseo-branch-op",
   "name": "New workspace branch tools",
   "description": "Shows the project's current branch on the New workspace screen, and pulls, fetches or switches branches before you create a workspace",
-  "media": [],
+  "media": [
+    "assets/screenshot.png"
+  ],
   "requirements": {
     "paseo": ">=0.19.1"
   },
