@@ -1,9 +1,9 @@
-Adds a Branch field to the New workspace screen. Once a project is selected, the field shows the branch checked out in the project's directory, how many commits it is behind and ahead of its upstream, and a dot when the working tree has uncommitted changes.
+Adds a Branch field to the New workspace screen. Once a project is selected, the field shows the branch checked out in the project's directory, with a small dot on its icon when the upstream has commits to pull. Its list shows the upstream branch, the commits behind and ahead, and whether the working tree has uncommitted changes.
 
 Open the field to update the checkout before you create the workspace:
 
 - Pull runs `git pull --ff-only` in the project directory. It only fast-forwards, so it never creates a merge commit. A pull that cannot fast-forward, or that conflicts with local changes, fails and shows Git's message.
-- Refresh runs `git fetch --prune` and recounts the commits behind and ahead.
+- Fetch runs `git fetch --prune` and recounts the commits behind and ahead.
 
 The field refreshes the status every 30 seconds while the screen is open.
 

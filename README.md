@@ -2,9 +2,9 @@
 
 A [Paseo](https://paseo.sh) plugin that shows the current branch of the selected project on the New workspace screen, and lets you pull or fetch it before you create a workspace.
 
-- **Branch status**: branch name (or detached commit), commits behind/ahead of upstream, and a `●` for uncommitted changes.
+- **Branch status**: the badge shows the branch name, with a small accent dot on the icon when upstream has commits to pull. The list shows the upstream, commits behind and ahead, and uncommitted changes.
 - **Pull**: `git pull --ff-only` in the project directory.
-- **Refresh**: `git fetch --prune`, then recount behind/ahead.
+- **Fetch**: `git fetch --prune`, then recount behind/ahead.
 
 See [OVERVIEW.md](OVERVIEW.md) for behavior and limits.
 

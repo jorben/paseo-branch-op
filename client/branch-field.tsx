@@ -1,36 +1,59 @@
-import { useNewWorkspace, useRpc, useTranslation } from "@getpaseo/plugin/client";
-import { Select } from "@getpaseo/plugin/client/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
 import {
-  branchRunRpc,
-  branchStatusRpc,
-  type BranchOperation,
-  type BranchStatus,
-} from "../shared/branch";
+  type PluginIconProps,
+  type PluginNewWorkspaceItemProps,
+  useNewWorkspace,
+  useRpc,
+  useTranslation,
+} from "@getpaseo/plugin/client";
+import { Icon, Select, useToast } from "@getpaseo/plugin/client/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComponentType, useCallback, useMemo } from "react";
+import { View } from "react-native";
+import { branchRunRpc, branchStatusRpc, type BranchOperation } from "../shared/branch";
 import { messages } from "./messages";
 
 type Choice = "status" | BranchOperation;
+type Option = { value: Choice; label: string; description?: string };
 
 const REFRESH_INTERVAL_MS = 30_000;
 
-/** The branch line: name, commits behind and ahead of upstream, and a dot for local changes. */
-function summarize(status: Extract<BranchStatus, { isGit: true }>, name: string): string {
-  const parts = [name];
-  if (status.upstream && (status.behind > 0 || status.ahead > 0)) {
-    parts.push(`↓${status.behind} ↑${status.ahead}`);
-  }
-  if (status.dirty) parts.push("●");
-  return parts.join("  ");
+/**
+ * The branch glyph, with a small accent dot when upstream has commits to pull. The host colours
+ * and sizes it like its own field icons; the dot is the only state the badge carries.
+ */
+function branchIcon(indicatorColor: string | null): ComponentType<PluginIconProps> {
+  return function BranchIcon({ size, color }: PluginIconProps) {
+    const dot = Math.max(5, Math.round(size * 0.4));
+    return (
+      <View style={{ width: size, height: size }}>
+        <Icon name="GitBranch" size={size} color={color} />
+        {indicatorColor ? (
+          <View
+            style={{
+              position: "absolute",
+              top: -1,
+              right: -1,
+              width: dot,
+              height: dot,
+              borderRadius: dot / 2,
+              backgroundColor: indicatorColor,
+            }}
+          />
+        ) : null}
+      </View>
+    );
+  };
 }
 
 /**
- * A New workspace field that shows the selected project's current branch and pulls or fetches it
- * before the workspace is created.
+ * A New workspace field that shows the selected project's current branch, and pulls or fetches it
+ * before the workspace is created. The badge shows only the branch name; the list carries the
+ * details.
  */
-export function BranchField() {
+export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
   const newWorkspace = useNewWorkspace();
   const { t } = useTranslation(messages);
+  const toast = useToast();
   const queryClient = useQueryClient();
   const getStatus = useRpc(branchStatusRpc);
   const runOperation = useRpc(branchRunRpc);
@@ -46,64 +69,67 @@ export function BranchField() {
     enabled: projectId !== null,
     refetchInterval: REFRESH_INTERVAL_MS,
   });
+  const data = status.data;
+  const behind = data?.isGit ? data.behind : 0;
 
-  const run = useCallback(
-    async (operation: BranchOperation) => {
-      if (!projectId) return;
+  const onValueChange = useCallback(
+    async ({ value }: { value: Choice }) => {
+      if (value === "status" || !projectId) return;
       try {
-        queryClient.setQueryData(queryKey, await runOperation({ projectId, operation }));
+        const next = await runOperation({ projectId, operation: value });
+        queryClient.setQueryData(queryKey, next);
+        const behindAfter = next.isGit && next.upstream ? next.behind : 0;
+        const message =
+          value === "pull"
+            ? t("pulled")
+            : behindAfter > 0
+              ? `${t("fetched")} · ${t("behind", { count: behindAfter })}`
+              : t("upToDate");
+        toast.show(message, { variant: "success" });
       } finally {
         await queryClient.invalidateQueries({ queryKey });
       }
     },
-    [projectId, queryClient, queryKey, runOperation],
+    [projectId, queryClient, queryKey, runOperation, t, toast],
   );
 
-  const onValueChange = useCallback(
-    async ({ value }: { value: Choice }) => {
-      if (value !== "status") await run(value);
-    },
-    [run],
+  const icon = useMemo(
+    () => branchIcon(behind > 0 ? theme.colors.accent : null),
+    [behind, theme.colors.accent],
   );
 
-  const options = useMemo(() => {
-    const data = status.data;
+  const options = useMemo((): Option[] | null => {
     if (!data) {
-      const label = status.isError ? t("unavailable") : t("loading");
-      return [
-        { value: "status" as Choice, label, description: status.error?.message },
-        { value: "fetch" as Choice, label: t("fetch"), description: t("fetchDescription") },
-      ];
+      const fetchOption: Option = { value: "fetch", label: t("fetch"), description: t("fetchHint") };
+      const description = status.error ? t("unavailable", { error: status.error.message }) : undefined;
+      return [{ value: "status", label: t("title"), description }, fetchOption];
     }
     if (!data.isGit) return null;
-    const details = [data.upstream ? t("tracking", { upstream: data.upstream }) : t("noUpstream")];
-    if (data.dirty) details.push(t("dirty"));
-    const choices: { value: Choice; label: string; description?: string }[] = [
-      {
-        value: "status",
-        label: summarize(
-          data,
-          data.branch ?? (data.head ? t("detached", { head: data.head }) : t("noCommits")),
-        ),
-        description: details.join(" · "),
-      },
-    ];
+
+    const name = data.branch ?? (data.head ? t("detached", { head: data.head }) : t("noCommits"));
+    const sync: string[] = [];
     if (data.upstream) {
-      const behind = data.behind > 0 ? ` (↓${data.behind})` : "";
-      choices.push({ value: "pull", label: `${t("pull")}${behind}`, description: t("pullDescription") });
+      if (data.behind > 0) sync.push(t("behind", { count: data.behind }));
+      if (data.ahead > 0) sync.push(t("ahead", { count: data.ahead }));
+      if (sync.length === 0) sync.push(t("upToDate"));
     }
-    choices.push({ value: "fetch", label: t("fetch"), description: t("fetchDescription") });
+    const details = [
+      data.upstream ? t("tracking", { upstream: data.upstream }) : t("noUpstream"),
+      ...sync,
+      ...(data.dirty ? [t("dirty")] : []),
+    ];
+
+    const choices: Option[] = [{ value: "status", label: name, description: details.join(" · ") }];
+    if (data.upstream) {
+      const pullDetails = [data.behind > 0 ? t("behind", { count: data.behind }) : t("upToDate"), t("pullHint")];
+      choices.push({ value: "pull", label: t("pull"), description: pullDetails.join(" · ") });
+    }
+    choices.push({ value: "fetch", label: t("fetch"), description: t("fetchHint") });
     return choices;
-  }, [status.data, status.error, status.isError, t]);
+  }, [data, status.error, t]);
 
   if (!projectId || !options) return null;
   return (
-    <Select
-      title={t("title")}
-      icon="GitBranch"
-      value="status"
-      options={options}
-      onValueChange={onValueChange}
-    />
+    <Select title={t("title")} icon={icon} value="status" options={options} onValueChange={onValueChange} />
   );
 }
