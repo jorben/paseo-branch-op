@@ -146,7 +146,7 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
     if (!data) {
       const fetchOption: Option = { value: "fetch", label: t("fetch"), description: t("fetchHint") };
       const description = status.error ? t("unavailable", { error: status.error.message }) : undefined;
-      return [{ value: "status", label: t("title"), description }, fetchOption];
+      return [fetchOption, { value: "status", label: t("title"), description }];
     }
     if (!data.isGit) return null;
 
@@ -163,16 +163,18 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
       ...(data.dirty ? [t("dirty")] : []),
     ];
 
-    const choices: Option[] = [
-      { value: "status", label: name, description: details.join(" · ") },
-      ...branchOptions(data.localBranches, "local", t),
-      ...branchOptions(data.remoteBranches, "remote", t),
-    ];
+    // Actions first, then the current branch, then the branches to switch to.
+    const choices: Option[] = [];
     if (data.upstream) {
       const pullDetails = [data.behind > 0 ? t("behind", { count: data.behind }) : t("upToDate"), t("pullHint")];
       choices.push({ value: "pull", label: t("pull"), description: pullDetails.join(" · ") });
     }
-    choices.push({ value: "fetch", label: t("fetch"), description: t("fetchHint") });
+    choices.push(
+      { value: "fetch", label: t("fetch"), description: t("fetchHint") },
+      { value: "status", label: name, description: details.join(" · ") },
+      ...branchOptions(data.localBranches, "local", t),
+      ...branchOptions(data.remoteBranches, "remote", t),
+    );
     return choices;
   }, [data, status.error, t]);
 
