@@ -1,6 +1,16 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
+/** A branch other than the current one, newest commit first. */
+export const branchRefSchema = z.object({
+  /** `feature/foo` for a local branch, `origin/feature/foo` for a remote one. */
+  name: z.string(),
+  /** Unix seconds of the branch's newest commit. */
+  committedAt: z.number().int(),
+});
+
+export type BranchRef = z.infer<typeof branchRefSchema>;
+
 /** The checkout state of a project's root directory. */
 export const branchStatusSchema = z.discriminatedUnion("isGit", [
   z.object({ isGit: z.literal(false) }),
@@ -16,6 +26,10 @@ export const branchStatusSchema = z.discriminatedUnion("isGit", [
     behind: z.number().int().nonnegative(),
     /** Tracked changes or untracked files in the working tree. */
     dirty: z.boolean(),
+    /** Local branches other than the current one. */
+    localBranches: z.array(branchRefSchema),
+    /** Remote branches with no local branch of the same name. */
+    remoteBranches: z.array(branchRefSchema),
   }),
 ]);
 
@@ -34,5 +48,19 @@ export type BranchOperation = z.infer<typeof branchOperationSchema>;
 export const branchRunRpc = defineRpc({
   name: "branch-op.run",
   input: z.object({ projectId: z.string().min(1), operation: branchOperationSchema }),
+  output: branchStatusSchema,
+});
+
+/**
+ * Switches the project directory to `branch`. A remote branch, such as `origin/foo`, creates a
+ * local `foo` that tracks it.
+ */
+export const branchSwitchRpc = defineRpc({
+  name: "branch-op.switch",
+  input: z.object({
+    projectId: z.string().min(1),
+    kind: z.enum(["local", "remote"]),
+    branch: z.string().min(1),
+  }),
   output: branchStatusSchema,
 });

@@ -1,8 +1,9 @@
 # paseo-branch-op
 
-A [Paseo](https://paseo.sh) plugin that shows the current branch of the selected project on the New workspace screen, and lets you pull or fetch it before you create a workspace.
+A [Paseo](https://paseo.sh) plugin that shows the current branch of the selected project on the New workspace screen, and lets you switch, pull or fetch it before you create a workspace.
 
 - **Branch status**: the badge shows the branch name, with a small accent dot on the icon when upstream has commits to pull. The list shows the upstream, commits behind and ahead, and uncommitted changes.
+- **Switch branch**: pick a local branch, or a remote one to create a local tracking branch (`git switch` / `git switch --track`). Up to 20 of each, newest first.
 - **Pull**: `git pull --ff-only` in the project directory.
 - **Fetch**: `git fetch --prune`, then recount behind/ahead.
 

@@ -9,13 +9,46 @@ import { Icon, Select, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, useCallback, useMemo } from "react";
 import { View } from "react-native";
-import { branchRunRpc, branchStatusRpc, type BranchOperation } from "../shared/branch";
+import {
+  branchRunRpc,
+  branchStatusRpc,
+  branchSwitchRpc,
+  type BranchOperation,
+  type BranchRef,
+} from "../shared/branch";
 import { messages } from "./messages";
 
-type Choice = "status" | BranchOperation;
+type Choice = "status" | BranchOperation | `local:${string}` | `remote:${string}`;
 type Option = { value: Choice; label: string; description?: string };
 
 const REFRESH_INTERVAL_MS = 30_000;
+
+type Translate = ReturnType<typeof useTranslation<(typeof messages)["resources"]["en"]>>["t"];
+
+/** How long ago a branch's newest commit was, in the coarsest unit that is at least 1. */
+function formatAge(committedAt: number, t: Translate): string {
+  const minutes = Math.floor((Date.now() / 1000 - committedAt) / 60);
+  if (minutes < 1) return t("justNow");
+  if (minutes < 60) return t("minutesAgo", { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t("hoursAgo", { count: hours });
+  const days = Math.floor(hours / 24);
+  if (days < 7) return t("daysAgo", { count: days });
+  if (days < 30) return t("weeksAgo", { count: Math.floor(days / 7) });
+  if (days < 365) return t("monthsAgo", { count: Math.floor(days / 30) });
+  return t("yearsAgo", { count: Math.floor(days / 365) });
+}
+
+function branchOptions(refs: readonly BranchRef[], kind: "local" | "remote", t: Translate): Option[] {
+  return refs.map((ref) => {
+    const age = formatAge(ref.committedAt, t);
+    return {
+      value: `${kind}:${ref.name}`,
+      label: ref.name,
+      description: kind === "remote" ? `${t("remoteBranch")} · ${age}` : age,
+    };
+  });
+}
 
 /**
  * The branch glyph, with a small accent dot when upstream has commits to pull. The host colours
@@ -57,6 +90,7 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
   const queryClient = useQueryClient();
   const getStatus = useRpc(branchStatusRpc);
   const runOperation = useRpc(branchRunRpc);
+  const runSwitch = useRpc(branchSwitchRpc);
   const projectId = newWorkspace.project?.id ?? null;
   const queryKey = useMemo(
     () => ["paseo-branch-op", "status", newWorkspace.host.id, projectId] as const,
@@ -76,11 +110,21 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
     async ({ value }: { value: Choice }) => {
       if (value === "status" || !projectId) return;
       try {
-        const next = await runOperation({ projectId, operation: value });
+        if (value.startsWith("local:") || value.startsWith("remote:")) {
+          const separator = value.indexOf(":");
+          const kind = value.slice(0, separator) as "local" | "remote";
+          const next = await runSwitch({ projectId, kind, branch: value.slice(separator + 1) });
+          queryClient.setQueryData(queryKey, next);
+          const branch = next.isGit ? next.branch : null;
+          if (branch) toast.show(t("switched", { branch }), { variant: "success" });
+          return;
+        }
+        const operation = value as BranchOperation;
+        const next = await runOperation({ projectId, operation });
         queryClient.setQueryData(queryKey, next);
         const behindAfter = next.isGit && next.upstream ? next.behind : 0;
         const message =
-          value === "pull"
+          operation === "pull"
             ? t("pulled")
             : behindAfter > 0
               ? `${t("fetched")} · ${t("behind", { count: behindAfter })}`
@@ -90,7 +134,7 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
         await queryClient.invalidateQueries({ queryKey });
       }
     },
-    [projectId, queryClient, queryKey, runOperation, t, toast],
+    [projectId, queryClient, queryKey, runOperation, runSwitch, t, toast],
   );
 
   const icon = useMemo(
@@ -119,7 +163,11 @@ export function BranchField({ theme }: PluginNewWorkspaceItemProps) {
       ...(data.dirty ? [t("dirty")] : []),
     ];
 
-    const choices: Option[] = [{ value: "status", label: name, description: details.join(" · ") }];
+    const choices: Option[] = [
+      { value: "status", label: name, description: details.join(" · ") },
+      ...branchOptions(data.localBranches, "local", t),
+      ...branchOptions(data.remoteBranches, "remote", t),
+    ];
     if (data.upstream) {
       const pullDetails = [data.behind > 0 ? t("behind", { count: data.behind }) : t("upToDate"), t("pullHint")];
       choices.push({ value: "pull", label: t("pull"), description: pullDetails.join(" · ") });

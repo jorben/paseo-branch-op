@@ -2,13 +2,17 @@ import type { RpcInput } from "@getpaseo/plugin";
 import { execCommand, type PluginHandlerContext } from "@getpaseo/plugin/server";
 import type {
   BranchOperation,
+  BranchRef,
   BranchStatus,
   branchRunRpc,
   branchStatusRpc,
+  branchSwitchRpc,
 } from "../shared/branch";
 
 const STATUS_TIMEOUT_MS = 15_000;
 const NETWORK_TIMEOUT_MS = 120_000;
+/** Branches listed per kind; the list is a dropdown, not a branch browser. */
+const MAX_BRANCHES = 20;
 
 /** Never wait on a credential prompt: the daemon has no terminal to answer it. */
 const GIT_ENV: NodeJS.ProcessEnv = {
@@ -73,7 +77,9 @@ async function isGitCheckout(cwd: string): Promise<boolean> {
 }
 
 /** Parses `git status --porcelain=v2 --branch`. */
-export function parseStatus(output: string): Extract<BranchStatus, { isGit: true }> {
+export function parseStatus(
+  output: string,
+): Omit<Extract<BranchStatus, { isGit: true }>, "localBranches" | "remoteBranches"> {
   let branch: string | null = null;
   let head: string | null = null;
   let upstream: string | null = null;
@@ -102,14 +108,70 @@ export function parseStatus(output: string): Extract<BranchStatus, { isGit: true
   return { isGit: true, branch, head, upstream, ahead, behind, dirty };
 }
 
+interface BranchLists {
+  local: BranchRef[];
+  remote: BranchRef[];
+}
+
+/** Parses `for-each-ref` lines of `<name>\t<unix seconds>[\t<symref>]`. */
+export function parseRefs(output: string): (BranchRef & { symref: boolean })[] {
+  return output
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [name = "", committedAt = "0", symref = ""] = line.split("\t");
+      return { name, committedAt: Number(committedAt) || 0, symref: symref.length > 0 };
+    })
+    .filter((ref) => ref.name.length > 0);
+}
+
+/** Every local branch, and every remote branch that has no local branch of the same name. */
+async function readBranches(cwd: string): Promise<BranchLists> {
+  const format = "--format=%(refname:lstrip=2)%09%(committerdate:unix)%09%(symref)";
+  const [locals, remotes] = await Promise.all([
+    git(cwd, ["for-each-ref", "--sort=-committerdate", format, "refs/heads"], STATUS_TIMEOUT_MS),
+    git(cwd, ["for-each-ref", "--sort=-committerdate", format, "refs/remotes"], STATUS_TIMEOUT_MS),
+  ]);
+  const local = parseRefs(locals.stdout).map(({ name, committedAt }) => ({ name, committedAt }));
+  const localNames = new Set(local.map((ref) => ref.name));
+  const remote = parseRefs(remotes.stdout)
+    .filter((ref) => !ref.symref && ref.name.includes("/"))
+    .filter((ref) => !localNames.has(ref.name.slice(ref.name.indexOf("/") + 1)))
+    .map(({ name, committedAt }) => ({ name, committedAt }));
+  return { local, remote };
+}
+
 async function readStatus(cwd: string): Promise<BranchStatus> {
   if (!(await isGitCheckout(cwd))) return { isGit: false };
-  const { stdout } = await git(
-    cwd,
-    ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"],
-    STATUS_TIMEOUT_MS,
-  );
-  return parseStatus(stdout);
+  const [{ stdout }, branches] = await Promise.all([
+    git(cwd, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"], STATUS_TIMEOUT_MS),
+    readBranches(cwd),
+  ]);
+  const status = parseStatus(stdout);
+  return {
+    ...status,
+    localBranches: branches.local
+      .filter((ref) => ref.name !== status.branch)
+      .slice(0, MAX_BRANCHES),
+    remoteBranches: branches.remote.slice(0, MAX_BRANCHES),
+  };
+}
+
+/** Runs `operation` while no other operation runs in `root`. */
+async function exclusive<T>(root: string, operation: () => Promise<T>): Promise<T> {
+  if (runningRoots.has(root)) throw new Error(`A Git operation is already running in ${root}`);
+  runningRoots.add(root);
+  try {
+    return await operation();
+  } finally {
+    runningRoots.delete(root);
+  }
+}
+
+async function resolveGitRoot(paseo: PluginHandlerContext["paseo"], projectId: string) {
+  const root = await resolveProjectRoot(paseo, projectId);
+  if (!(await isGitCheckout(root))) throw new Error(`${root} is not a Git checkout`);
+  return root;
 }
 
 const OPERATION_ARGS: Record<BranchOperation, string[]> = {
@@ -128,14 +190,28 @@ export async function runBranchOperation(
   { projectId, operation }: RpcInput<typeof branchRunRpc>,
   { paseo }: PluginHandlerContext,
 ): Promise<BranchStatus> {
-  const root = await resolveProjectRoot(paseo, projectId);
-  if (!(await isGitCheckout(root))) throw new Error(`${root} is not a Git checkout`);
-  if (runningRoots.has(root)) throw new Error(`A Git operation is already running in ${root}`);
-  runningRoots.add(root);
-  try {
-    await git(root, OPERATION_ARGS[operation], NETWORK_TIMEOUT_MS);
-  } finally {
-    runningRoots.delete(root);
-  }
+  const root = await resolveGitRoot(paseo, projectId);
+  await exclusive(root, () => git(root, OPERATION_ARGS[operation], NETWORK_TIMEOUT_MS));
+  return readStatus(root);
+}
+
+/**
+ * Switches with `git switch`, so Git refuses when local changes would be overwritten. The branch
+ * must be one the plugin lists, which keeps arbitrary arguments away from Git.
+ */
+export async function switchBranch(
+  { projectId, kind, branch }: RpcInput<typeof branchSwitchRpc>,
+  { paseo }: PluginHandlerContext,
+): Promise<BranchStatus> {
+  const root = await resolveGitRoot(paseo, projectId);
+  await exclusive(root, async () => {
+    const branches = await readBranches(root);
+    const known = (kind === "local" ? branches.local : branches.remote).some(
+      (ref) => ref.name === branch,
+    );
+    if (!known || branch.startsWith("-")) throw new Error(`Unknown ${kind} branch: ${branch}`);
+    const args = kind === "local" ? ["switch", branch] : ["switch", "--track", branch];
+    await git(root, args, STATUS_TIMEOUT_MS);
+  });
   return readStatus(root);
 }
